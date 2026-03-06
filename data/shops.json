@@ -1,0 +1,20 @@
+[
+    {
+        "shop_name": "Lego",
+        "shop_code": "lego",
+        "shop_base_url": "https://www.lego.com/cs-cz",
+        "shop_scrap_url": "https://www.lego.com/cs-cz/product/"
+    },
+    {
+        "shop_name": "BrickLink",
+        "shop_code": "bricklink",
+        "shop_base_url": "https://www.bricklink.com/v2/main.page",
+        "shop_scrap_url": "https://www.bricklink.com/v2/catalog/catalogitem.page"
+    },
+    {
+        "shop_name": "Brick Owl",
+        "shop_code": "brickowl",
+        "shop_base_url": "https://www.brickowl.com",
+        "shop_scrap_url": "https://www.brickowl.com/catalog/"
+    }
+]
