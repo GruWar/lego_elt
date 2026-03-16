@@ -1,7 +1,6 @@
-#            with sync_playwright() as p:
-#                browser = p.chromium.launch(headless=True, args=["--no-sandbox"])
-#                page = browser.new_page()
-#                page.goto(url, wait_until="networkidle")
-#                page.wait_for_timeout(1000)
-#                html = page.content()
-#                browser.close()
+prices = [None, 10, 20]
+
+prices = [p for p in prices if p is not None]
+max_price = max(prices) if prices else None
+
+print(max_price)

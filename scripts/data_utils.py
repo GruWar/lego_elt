@@ -317,22 +317,28 @@ def lego_price_daily_metrics():
             row = cur.fetchone()
 
             # Min price
-            prices = []
-            prices.append(currency_converter(row['br_product_min_price'], row['br_curr'], row['currency']))
-            prices.append(currency_converter(row['bo_product_min_price'], row['bo_curr'], row['currency']))
-            min_price = min(prices)
+            prices = [
+                currency_converter(row['br_product_min_price'], row['br_curr'], row['currency']),
+                currency_converter(row['bo_product_min_price'], row['bo_curr'], row['currency'])
+            ]
+            prices = [p for p in prices if p is not None]
+            min_price = min(prices) if prices else None
 
             # Avg price
-            prices = []
-            prices.append(currency_converter(row['br_product_avg_price'], row['br_curr'], row['currency']))
-            prices.append(currency_converter(row['bo_product_avg_price'], row['bo_curr'], row['currency']))
-            avg_price = sum(prices) / len(prices)
+            prices = [
+                currency_converter(row['br_product_avg_price'], row['br_curr'], row['currency']),
+                currency_converter(row['bo_product_avg_price'], row['bo_curr'], row['currency'])
+            ]
+            prices = [p for p in prices if p is not None]
+            avg_price = sum(prices)/len(prices) if prices else None
 
             # Max price
-            prices = []
-            prices.append(currency_converter(row['br_product_max_price'], row['br_curr'], row['currency']))
-            prices.append(currency_converter(row['bo_product_max_price'], row['bo_curr'], row['currency']))
-            max_price = max(prices)
+            prices = [
+                currency_converter(row['br_product_max_price'], row['br_curr'], row['currency']),
+                currency_converter(row['bo_product_max_price'], row['bo_curr'], row['currency'])
+            ]
+            prices = [p for p in prices if p is not None]
+            max_price = max(prices) if prices else None
 
             cur.execute(
                 """
