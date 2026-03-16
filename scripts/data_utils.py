@@ -7,6 +7,8 @@ import json
 from slugify import slugify
 import cloudscraper
 from bs4 import BeautifulSoup
+from forex_python.converter import CurrencyRates
+from decimal import Decimal
 
 
 logger = logging.getLogger(__name__)
@@ -66,6 +68,7 @@ def create_tables(schema):
             CREATE TABLE IF NOT EXISTS {schema}.{table} (
                 raw_id SERIAL PRIMARY KEY,
                 source_name VARCHAR(50) NOT NULL,
+                product_id INT,
                 endpoint VARCHAR(200),
                 payload JSONB NOT NULL,
                 http_status INT,
@@ -283,12 +286,12 @@ def insert_products():
         disconnect_from_db(conn, cur)
 
 def lego_price_daily_metrics():
-    conn, cur = connect_to_db()
     try:
-        query = "SELECT product_id, product_name FROM dim.products;"
+        conn, cur = connect_to_db()
+        query = "SELECT product_id, product_name, product_type, theme FROM dim.products;"
         cur.execute(query)
         products = cur.fetchall()
-        print(products)
+
         for product in products:
             cur.execute( f"""
                 SELECT
@@ -312,10 +315,63 @@ def lego_price_daily_metrics():
             """
             )
             row = cur.fetchone()
-            print(row)
+
+            # Min price
+            prices = []
+            prices.append(currency_converter(row['br_product_min_price'], row['br_curr'], row['currency']))
+            prices.append(currency_converter(row['bo_product_min_price'], row['bo_curr'], row['currency']))
+            min_price = min(prices)
+
+            # Avg price
+            prices = []
+            prices.append(currency_converter(row['br_product_avg_price'], row['br_curr'], row['currency']))
+            prices.append(currency_converter(row['bo_product_avg_price'], row['bo_curr'], row['currency']))
+            avg_price = sum(prices) / len(prices)
+
+            # Max price
+            prices = []
+            prices.append(currency_converter(row['br_product_max_price'], row['br_curr'], row['currency']))
+            prices.append(currency_converter(row['bo_product_max_price'], row['bo_curr'], row['currency']))
+            max_price = max(prices)
+
+            cur.execute(
+                """
+                INSERT INTO fact.lego_price_daily_metrics (
+                    product_id,
+                    product_name,
+                    product_type,
+                    theme,
+                    original_price,
+                    min_price,
+                    avg_price,
+                    max_price,
+                    currency
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    product['product_id'],
+                    product['product_name'],
+                    product['product_type'],
+                    product['theme'],
+                    row['product_price'],
+                    min_price,
+                    avg_price,
+                    max_price,
+                    row['currency']
+
+                )
+            )
+            conn.commit()
     except Exception as e:
         print(f"Failed to load product:{product['product_name']} Error: {e}")
     finally:
         disconnect_from_db(conn, cur)
+
+def currency_converter(amount, from_curr, to_curr):
+    c_rytes = CurrencyRates()
+    rate = Decimal(c_rytes.get_rate(from_curr, to_curr))
+    converted_amount = amount * rate
+    return converted_amount
 
 lego_price_daily_metrics()
