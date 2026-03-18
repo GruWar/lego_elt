@@ -1,5 +1,7 @@
 import psycopg2
 from psycopg2.extras import RealDictCursor
+from airflow.providers.postgres.hooks.postgres import PostgresHook
+from airflow.decorators import task
 from dotenv import load_dotenv
 import os
 import logging
@@ -15,21 +17,14 @@ logger = logging.getLogger(__name__)
 load_dotenv()
 
 def connect_to_db():
-
     try:
-        conn = psycopg2.connect(
-        dbname=os.getenv("POSTGRES_DB"),
-        user=os.getenv("POSTGRES_USER"),
-        password=os.getenv("POSTGRES_PASSWORD"),
-        host=os.getenv("POSTGRES_HOST"),
-        port=os.getenv("POSTGRES_PORT")
-        )
+        hook = PostgresHook(postgres_conn_id="postgres_db_lego_elt", database="lego_db")
+        conn = hook.get_conn()
         cur = conn.cursor(cursor_factory=RealDictCursor)
+        return conn, cur
     except Exception as e:
         logger.error(f"An error occurred during connection to DB: {e}")
         raise e
-
-    return conn, cur
 
 def disconnect_from_db(conn, cur):
     try:
@@ -39,145 +34,8 @@ def disconnect_from_db(conn, cur):
     except Exception as e:
         logger.error(f"An error occurred during disconection from DB: {e}")
         raise e
-    
-def create_schema(schema):
-    conn,cur = None, None
-    try:
-        conn, cur = connect_to_db()
 
-        sql_query = f"CREATE SCHEMA IF NOT EXISTS {schema};"
-
-        cur.execute(sql_query)
-        conn.commit()
-
-        logger.info(f"Schema: {schema} created.")
-    except Exception as e:
-        logger.error(f"An error occurred during creating schema: {schema} Error: {e}")
-        raise e
-    finally:
-        disconnect_from_db(conn, cur)
-    
-def create_tables(schema):
-    conn,cur = None, None
-    try:
-        conn, cur = connect_to_db()
-
-        if schema == 'raw':
-            table = "raw_ingestion"
-            sql_query = f"""
-            CREATE TABLE IF NOT EXISTS {schema}.{table} (
-                raw_id SERIAL PRIMARY KEY,
-                source_name VARCHAR(50) NOT NULL,
-                product_id INT,
-                endpoint VARCHAR(200),
-                payload JSONB NOT NULL,
-                http_status INT,
-                scraped_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            );
-            """
-            cur.execute(sql_query)
-            conn.commit()
-
-        elif schema == 'staging':
-            table = "lego_data_clean"
-            sql_query = f"""
-            CREATE TABLE IF NOT EXISTS {schema}.{table} (
-                product_id INT,
-                product_price DECIMAL(10,2),
-                currency VARCHAR(5),
-                fetched_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            );
-            """
-            cur.execute(sql_query)
-            conn.commit()
-
-            table = "bricklink_data_clean"
-            sql_query = f"""
-            CREATE TABLE IF NOT EXISTS {schema}.{table} (
-                product_id INT,
-                product_min_price DECIMAL(10,2),
-                product_avg_price DECIMAL(10,2),
-                product_max_price DECIMAL(10,2),
-                currency VARCHAR(5),
-                fetched_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            );
-            """
-            cur.execute(sql_query)
-            conn.commit()
-
-            table = "brickowl_data_clean"
-            sql_query = f"""
-            CREATE TABLE IF NOT EXISTS {schema}.{table} (
-                product_id INT,
-                product_min_price DECIMAL(10,2),
-                product_avg_price DECIMAL(10,2),
-                product_max_price DECIMAL(10,2),
-                currency VARCHAR(5),
-                fetched_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            );
-            """
-            cur.execute(sql_query)
-            conn.commit()
-
-        elif schema == 'dim':
-            table = "products"
-            sql_query = f"""
-            CREATE TABLE IF NOT EXISTS {schema}.{table} (
-                id SERIAL PRIMARY KEY,
-                product_id INT NOT NULL UNIQUE,
-                product_name VARCHAR(50) NOT NULL,
-                product_type VARCHAR(50),
-                theme VARCHAR(30),
-                pieces_count INT,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                updated_at TIMESTAMP
-            );
-            """
-            cur.execute(sql_query)
-            conn.commit()
-
-            table = "shops"
-            sql_query = f"""
-            CREATE TABLE IF NOT EXISTS {schema}.{table} (
-                shop_id SERIAL PRIMARY KEY,
-                shop_name VARCHAR(50) NOT NULL UNIQUE,
-                shop_code VARCHAR(50) NOT NULL UNIQUE,
-                shop_base_url TEXT,
-                shop_scrap_url TEXT,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                updated_at TIMESTAMP
-            );
-            """
-            cur.execute(sql_query)
-            conn.commit()
-
-        else:
-            table = "lego_price_daily_metrics"
-            sql_query = f"""
-            CREATE TABLE IF NOT EXISTS {schema}.{table} (
-                id SERIAL PRIMARY KEY,
-                product_id INT,
-                product_name VARCHAR(100),
-                product_type VARCHAR(20),
-                theme VARCHAR(30),
-                original_price DECIMAL(10,2),
-                min_price DECIMAL(10,2),
-                avg_price DECIMAL(10,2),
-                max_price DECIMAL(10,2),
-                currency VARCHAR(5),
-                fetched_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            );
-            """
-            cur.execute(sql_query)
-            conn.commit()
-
-    except Exception as e:
-        logger.error(f"An error occurred during creating table: {schema}.{table} Error: {e}")
-        raise e
-    finally:
-        disconnect_from_db(conn, cur)
-
-    
+@task  
 def insert_shops():
     try:
         with open("./data/shops.json", "r", encoding="utf-8") as f:
@@ -231,6 +89,7 @@ def create_lego_slug(product):
 def create_brickowl_slug(product):
     return f"{slugify(product['product_name'])}-set-{product['product_id']}"
 
+@task
 def insert_products():
     try:
         with open("./data/products.json", "r", encoding="utf-8") as f:
@@ -285,6 +144,7 @@ def insert_products():
     finally:
         disconnect_from_db(conn, cur)
 
+@task
 def lego_price_daily_metrics():
     try:
         conn, cur = connect_to_db()
@@ -380,4 +240,3 @@ def currency_converter(amount, from_curr, to_curr):
     converted_amount = amount * rate
     return converted_amount
 
-lego_price_daily_metrics()
