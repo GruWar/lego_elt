@@ -6,5 +6,29 @@
     {
         "product_id": 72153,
         "product_name": "Venusaur, Charizard and Blastoise"
+    },
+    {
+        "product_id": 10356,
+        "product_name": "Star Trek: U.S.S. Enterprise NCC-1701-D"
+    },
+    {
+        "product_id": 11370,
+        "product_name": "Stranger Things: The Creel House"
+    },
+    {
+        "product_id": 10307,
+        "product_name": "Eiffel tower"
+    },
+    {
+        "product_id": 10333,
+        "product_name": "The Lord of the Rings: Barad-dûr"
+    },
+    {
+        "product_id": 10316,
+        "product_name": "THE LORD OF THE RINGS: RIVENDELL"
+    },
+    {
+        "product_id": 71043,
+        "product_name": "Hogwarts Castle"
     }
 ]

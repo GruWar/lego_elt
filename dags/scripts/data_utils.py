@@ -87,7 +87,9 @@ def create_lego_slug(product):
     return f"{slugify(product['product_name'])}-{product['product_id']}"
 
 def create_brickowl_slug(product):
-    return f"{slugify(product['product_name'])}-set-{product['product_id']}"
+    product['product_name'] = product['product_name'].replace("û", "-")
+    slug = f"{slugify(product['product_name'])}-set-{product['product_id']}"
+    return slug
 
 @task
 def insert_products():
@@ -95,110 +97,181 @@ def insert_products():
         with open("./data/products.json", "r", encoding="utf-8") as f:
             products = json.load(f)
     except Exception as e:
-        raise RuntimeError(f"Failed to load shops.json: {e}")
+        raise RuntimeError(f"Failed to load products.json: {e}")
 
     conn, cur = connect_to_db()
+
     try:
+        base_url = "https://www.lego.com/en-us/product/"
+        scraper = cloudscraper.create_scraper()
+
         for product in products:
-            # Load data
-            base_url = "https://www.lego.com/en-us/product/"
-            product_url = create_lego_slug(product)
-            url = base_url + product_url
+            try:
+                cur.execute("SAVEPOINT before_product")
 
-            # Scraping
-            scraper = cloudscraper.create_scraper()
-            response = scraper.get(url)
-            soup = BeautifulSoup(response.text, "html.parser")
+                # URL
+                product_url = create_lego_slug(product)
+                url = base_url + product_url
 
-            pieces_div = soup.select_one('[data-test="pieces"]')
-            pieces = pieces_div["aria-label"].split(":")[1]
+                # Request
+                response = scraper.get(url)
+                soup = BeautifulSoup(response.text, "html.parser")
 
-            theme_div = soup.select_one('[id*="Brand"]')
-            theme = theme_div["aria-label"].split(":")[1].replace("®", "").replace("™", "").strip()
+                # Pieces
+                pieces_div = soup.select_one('[data-test="pieces"]')
+                if not pieces_div or "aria-label" not in pieces_div.attrs:
+                    raise ValueError("Pieces not found")
 
-            # save data
-            cur.execute(
-                """
-                INSERT INTO dim.products (
-                    product_id,
-                    product_name,
-                    product_type,
-                    theme,
-                    pieces_count
+                pieces = pieces_div["aria-label"].split(":")[1].strip()
+
+                # Theme
+                theme = None
+                theme_links = soup.select('a[data-skroll="TextLink"]')
+
+                for el in theme_links:
+                    href = el.get("href", "")
+                    if "/themes/" in href:
+                        theme = el.text.strip()
+                        break
+
+                if theme:
+                    theme = (
+                        theme
+                        .replace("®", "")
+                        .replace("™", "")
+                        .strip()
+                    )
+
+                # Insert
+                cur.execute(
+                    """
+                    INSERT INTO dim.products (
+                        product_id,
+                        product_name,
+                        product_type,
+                        theme,
+                        pieces_count
+                    )
+                    VALUES (%s, %s, %s, %s, %s)
+                    ON CONFLICT (product_id) DO NOTHING
+                    """,
+                    (
+                        product["product_id"],
+                        product["product_name"],
+                        "Set",
+                        theme,
+                        pieces
+                    )
                 )
-                VALUES (%s, %s, %s, %s, %s)
-                ON CONFLICT (product_id) DO NOTHING
-                """,
-                (
-                    product["product_id"],
-                    product["product_name"],
-                    "Set",
-                    theme,
-                    pieces
-                )
-            )
-            conn.commit()
-            print(f"Product: {product['product_name']} inserted.")
+
+                print(f"Product: {product['product_name']} inserted")
+
+            except Exception as e:
+                cur.execute("ROLLBACK TO SAVEPOINT before_product")
+                print(f"Product {product.get('product_name', 'UNKNOWN')} failed: {e}")
+
+        conn.commit()
+
     except Exception as e:
-        print(f"Insert for Product {product['product_name']} failed {e}")
+        conn.rollback()
+        print(f"Fatal error: {e}")
+
     finally:
         disconnect_from_db(conn, cur)
 
+
+c_rates = CurrencyRates()
+rate_cache = {}
+
+def get_rate(from_curr, to_curr):
+    if from_curr == to_curr:
+        return Decimal(1)
+
+    key = (from_curr, to_curr)
+
+    if key not in rate_cache:
+        rate_cache[key] = Decimal(c_rates.get_rate(from_curr, to_curr))
+
+    return rate_cache[key]
+
+
+def convert(amount, rate):
+    if amount is None:
+        return None
+    return amount * rate
+
+
+def compute_metrics(values):
+    values = [v for v in values if v is not None]
+    if not values:
+        return None, None, None
+    return min(values), sum(values) / len(values), max(values)
+
 @task
 def lego_price_daily_metrics():
+    conn, cur = None, None
+
     try:
         conn, cur = connect_to_db()
-        query = "SELECT product_id, product_name, product_type, theme FROM dim.products;"
-        cur.execute(query)
+
+        cur.execute("""
+            SELECT product_id, product_name, product_type, theme
+            FROM dim.products;
+        """)
         products = cur.fetchall()
 
         for product in products:
-            cur.execute( f"""
+            cur.execute(f"""
                 SELECT
                     le.product_id,
                     le.product_price,
                     le.currency,
-                    br.product_min_price AS br_product_min_price,
-                    br.product_avg_price AS br_product_avg_price,
-                    br.product_max_price AS br_product_max_price,
+
+                    br.product_min_price AS br_min,
+                    br.product_avg_price AS br_avg,
+                    br.product_max_price AS br_max,
                     br.currency AS br_curr,
-                    bo.product_min_price AS bo_product_min_price,
-                    bo.product_avg_price AS bo_product_avg_price,
-                    bo.product_max_price AS bo_product_max_price,
+
+                    bo.product_min_price AS bo_min,
+                    bo.product_avg_price AS bo_avg,
+                    bo.product_max_price AS bo_max,
                     bo.currency AS bo_curr
+
                 FROM staging.lego_data_clean AS le
                 JOIN staging.bricklink_data_clean AS br
-                ON le.product_id = br.product_id
+                    ON le.product_id = br.product_id
                 JOIN staging.brickowl_data_clean AS bo
-                ON le.product_id = bo.product_id
-                WHERE le.product_id = {str(product['product_id'])};
-            """
-            )
+                    ON le.product_id = bo.product_id
+
+                WHERE le.product_id = %s
+                AND DATE(le.fetched_at) = CURRENT_DATE
+                AND DATE(br.fetched_at) = CURRENT_DATE
+                AND DATE(bo.fetched_at) = CURRENT_DATE;
+            """, (product['product_id'],))
+
             row = cur.fetchone()
 
-            # Min price
-            prices = [
-                currency_converter(row['br_product_min_price'], row['br_curr'], row['currency']),
-                currency_converter(row['bo_product_min_price'], row['bo_curr'], row['currency'])
-            ]
-            prices = [p for p in prices if p is not None]
-            min_price = min(prices) if prices else None
+            if not row:
+                continue
 
-            # Avg price
-            prices = [
-                currency_converter(row['br_product_avg_price'], row['br_curr'], row['currency']),
-                currency_converter(row['bo_product_avg_price'], row['bo_curr'], row['currency'])
-            ]
-            prices = [p for p in prices if p is not None]
-            avg_price = sum(prices)/len(prices) if prices else None
+            rate_br = get_rate(row['br_curr'], row['currency'])
+            rate_bo = get_rate(row['bo_curr'], row['currency'])
 
-            # Max price
-            prices = [
-                currency_converter(row['br_product_max_price'], row['br_curr'], row['currency']),
-                currency_converter(row['bo_product_max_price'], row['bo_curr'], row['currency'])
+            br_prices = [
+                convert(row['br_min'], rate_br),
+                convert(row['br_avg'], rate_br),
+                convert(row['br_max'], rate_br),
             ]
-            prices = [p for p in prices if p is not None]
-            max_price = max(prices) if prices else None
+
+            bo_prices = [
+                convert(row['bo_min'], rate_bo),
+                convert(row['bo_avg'], rate_bo),
+                convert(row['bo_max'], rate_bo),
+            ]
+
+            min_price, _, _ = compute_metrics([br_prices[0], bo_prices[0]])
+            _, avg_price, _ = compute_metrics([br_prices[1], bo_prices[1]])
+            _, _, max_price = compute_metrics([br_prices[2], bo_prices[2]])
 
             cur.execute(
                 """
@@ -225,18 +298,14 @@ def lego_price_daily_metrics():
                     avg_price,
                     max_price,
                     row['currency']
-
                 )
             )
-            conn.commit()
+
+        conn.commit()
+
     except Exception as e:
-        print(f"Failed to load product:{product['product_name']} Error: {e}")
+        print(f"Failed to load product: {product.get('product_name', 'UNKNOWN')} Error: {e}")
+
     finally:
-        disconnect_from_db(conn, cur)
-
-def currency_converter(amount, from_curr, to_curr):
-    c_rytes = CurrencyRates()
-    rate = Decimal(c_rytes.get_rate(from_curr, to_curr))
-    converted_amount = amount * rate
-    return converted_amount
-
+        if conn and cur:
+            disconnect_from_db(conn, cur)

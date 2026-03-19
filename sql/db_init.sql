@@ -75,3 +75,19 @@ CREATE TABLE IF NOT EXISTS fact.lego_price_daily_metrics (
 	currency VARCHAR(5),
 	fetched_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Create indexes
+CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_raw_ingestion_per_day
+ON raw.raw_ingestion (product_id, source_name, date(scraped_at));
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_lego_data_clean_per_day
+ON staging.lego_data_clean (product_id, date(fetched_at));
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_bricklink_data_clean_per_day
+ON staging.bricklink_data_clean (product_id, date(fetched_at));
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_brickowl_data_clean_per_day
+ON staging.brickowl_data_clean (product_id, date(fetched_at));
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_lego_price_metrics_per_day
+ON fact.lego_price_daily_metrics (product_id, date(fetched_at));

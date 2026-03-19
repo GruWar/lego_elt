@@ -62,7 +62,7 @@ with DAG(
     dag_id='clean_dag',
     default_args=default_args,
     description='Clean all today data from shops and create daily report',
-    schedule='0 15 * * *',
+    schedule=None,
     catchup=False
 ) as dag_clean:
     
