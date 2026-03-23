@@ -63,17 +63,18 @@ CREATE TABLE IF NOT EXISTS dim.shops (
 );
 
 CREATE TABLE IF NOT EXISTS fact.lego_price_daily_metrics (
-	id SERIAL PRIMARY KEY,
 	product_id INT,
-	product_name VARCHAR(100),
-	product_type VARCHAR(20),
-	theme VARCHAR(30),
+	date DATE NOT NULL,
+
 	original_price DECIMAL(10,2),
 	min_price DECIMAL(10,2),
 	avg_price DECIMAL(10,2),
 	max_price DECIMAL(10,2),
+
 	currency VARCHAR(5),
-	fetched_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+
+	fetched_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+	PRIMARY KEY (product_id, date)
 );
 
 -- Create indexes

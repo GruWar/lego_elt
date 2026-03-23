@@ -30,5 +30,17 @@
     {
         "product_id": 71043,
         "product_name": "Hogwarts Castle"
+    },
+    {
+        "product_id": 76968,
+        "product_name": "Dinosaur Fossils: Tyrannosaurus rex"
+    },
+    {
+        "product_id": 76269,
+        "product_name": "Avengers Tower"
+    },
+    {
+        "product_id": 21359,
+        "product_name": "Italian Riviera"
     }
 ]

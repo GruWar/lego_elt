@@ -215,8 +215,7 @@ def lego_price_daily_metrics():
         conn, cur = connect_to_db()
 
         cur.execute("""
-            SELECT product_id, product_name, product_type, theme
-            FROM dim.products;
+            SELECT product_id FROM dim.products;
         """)
         products = cur.fetchall()
 
@@ -224,6 +223,7 @@ def lego_price_daily_metrics():
             cur.execute(f"""
                 SELECT
                     le.product_id,
+                    CURRENT_DATE AS date,
                     le.product_price,
                     le.currency,
 
@@ -238,15 +238,15 @@ def lego_price_daily_metrics():
                     bo.currency AS bo_curr
 
                 FROM staging.lego_data_clean AS le
-                JOIN staging.bricklink_data_clean AS br
+                LEFT JOIN staging.bricklink_data_clean AS br
                     ON le.product_id = br.product_id
-                JOIN staging.brickowl_data_clean AS bo
+                    AND DATE(br.fetched_at) = CURRENT_DATE
+                LEFT JOIN staging.brickowl_data_clean AS bo
                     ON le.product_id = bo.product_id
+                    AND DATE(bo.fetched_at) = CURRENT_DATE
 
                 WHERE le.product_id = %s
-                AND DATE(le.fetched_at) = CURRENT_DATE
-                AND DATE(br.fetched_at) = CURRENT_DATE
-                AND DATE(bo.fetched_at) = CURRENT_DATE;
+                AND DATE(le.fetched_at) = CURRENT_DATE;
             """, (product['product_id'],))
 
             row = cur.fetchone()
@@ -277,22 +277,17 @@ def lego_price_daily_metrics():
                 """
                 INSERT INTO fact.lego_price_daily_metrics (
                     product_id,
-                    product_name,
-                    product_type,
-                    theme,
                     original_price,
                     min_price,
                     avg_price,
                     max_price,
-                    currency
+                    currency,
+                    date
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s, CURRENT_DATE)
                 """,
                 (
                     product['product_id'],
-                    product['product_name'],
-                    product['product_type'],
-                    product['theme'],
                     row['product_price'],
                     min_price,
                     avg_price,

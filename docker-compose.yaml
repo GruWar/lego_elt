@@ -1,5 +1,10 @@
+version: "3.9"
+
 services:
 
+  # -----------------------------
+  # PostgreSQL
+  # -----------------------------
   postgres:
     image: postgres:15
     container_name: postgres
@@ -17,10 +22,12 @@ services:
       interval: 5s
       retries: 5
 
+  # -----------------------------
+  # Airflow DB init + admin user
+  # -----------------------------
   airflow-init:
-    #image: apache/airflow:2.9.2
     build: .
-    container_name: airflow_init
+    container_name: airflow-init
     depends_on:
       postgres:
         condition: service_healthy
@@ -29,30 +36,28 @@ services:
     environment:
       AIRFLOW__CORE__EXECUTOR: LocalExecutor
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres/${POSTGRES_DB}
-      # Connection to an external PostgreSQL database needed to store the data from the ELT process
       AIRFLOW_CONN_POSTGRES_DB_LEGO_ELT: 'postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}'
       AIRFLOW__CORE__FERNET_KEY: ${FERNET_KEY}
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
     entrypoint: >
-      bash -c "airflow db migrate &&
-      airflow users create --username ${AIRFLOW_ADMIN_USER} --password ${AIRFLOW_ADMIN_PASSWORD} --firstname admin --lastname admin --role Admin --email admin@example.com"
+      bash -c "airflow db init &&
+               airflow users create --username ${AIRFLOW_ADMIN_USER} --password ${AIRFLOW_ADMIN_PASSWORD} --firstname admin --lastname admin --role Admin --email admin@example.com"
 
-  airflow:
-    #image: apache/airflow:2.9.2
+  # -----------------------------
+  # Airflow webserver
+  # -----------------------------
+  airflow-webserver:
     build: .
-    container_name: airflow
+    container_name: airflow-webserver
     restart: always
     depends_on:
-      postgres:
-        condition: service_healthy
-      airflow-init:
-        condition: service_completed_successfully
+      - postgres
+      - airflow-init
     env_file:
       - .env
     environment:
       AIRFLOW__CORE__EXECUTOR: LocalExecutor
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres/${POSTGRES_DB}
-      # Connection to an external PostgreSQL database needed to store the data from the ELT process
       AIRFLOW_CONN_POSTGRES_DB_LEGO_ELT: 'postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}'
       AIRFLOW__CORE__FERNET_KEY: ${FERNET_KEY}
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
@@ -64,7 +69,32 @@ services:
       - ./data:/opt/airflow/data
     ports:
       - "8080:8080"
-    command: bash -c "airflow webserver & airflow scheduler"
+    command: webserver
+
+  # -----------------------------
+  # Airflow scheduler
+  # -----------------------------
+  airflow-scheduler:
+    build: .
+    container_name: airflow-scheduler
+    restart: always
+    depends_on:
+      - postgres
+      - airflow-init
+    env_file:
+      - .env
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres/${POSTGRES_DB}
+      AIRFLOW_CONN_POSTGRES_DB_LEGO_ELT: 'postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}'
+      AIRFLOW__CORE__FERNET_KEY: ${FERNET_KEY}
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ./logs:/opt/airflow/logs
+      - ./plugins:/opt/airflow/plugins
+      - ./data:/opt/airflow/data
+    command: scheduler
 
 volumes:
   postgres_data:
